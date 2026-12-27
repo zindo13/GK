@@ -38,7 +38,7 @@ def _parse(html, day):
 
 
 def _download(day):
-    response = requests.post(URL, data={"date_range": day.isoformat(),
+    response = requests.post(URL, headers={"Cache-Control": "no-cache"}, data={"date_range": day.isoformat(),
                                          "onOK_SUBMIT": "Afiseaza rezultatele"},
                              timeout=(6, 20))
     response.raise_for_status()
@@ -46,7 +46,7 @@ def _download(day):
 
 
 @st.cache_data(ttl=30, show_spinner=False, max_entries=5)
-def _recent(day):
+def _recent_v3(day):
     return _download(day)
 
 
@@ -64,13 +64,16 @@ def load_draws(n, opap_day=None):
     today = now.date()
     day = today
     rows = {}
+    latest = "bez rezultata"
     notice = ""
     for _ in range(65):
         try:
-            batch = (_recent if day >= today - DAY else _past)(day)
+            batch = (_recent_v3 if day >= today - DAY else _past)(day)
         except (requests.RequestException, ValueError) as exc:
             logging.warning("GrKino %s: %s", day, exc)
             batch = []
+        if day == today and batch:
+            latest = batch[0]["date"]
         if not batch and day == today:
             notice = "Današnja arhiva nije dostupna. Prikazani rezultati mogu biti zastareli."
             day -= DAY
@@ -110,4 +113,5 @@ def load_draws(n, opap_day=None):
         if a["timestamp"] - b["timestamp"] != 300000:
             notice += f" Proveri razmak između izvlačenja {b['date']} i {a['date']}."
             break
+    source = f"{source} v3 | Atina {now:%d.%m. %H:%M} | GrKino POST {latest}"
     return draws, source, notice.strip()

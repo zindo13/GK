@@ -4,6 +4,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from itertools import combinations
 from zoneinfo import ZoneInfo
+import grkino_arhiva
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -260,7 +261,9 @@ N = st.number_input("Broj poslednjih izvlacenja (N)",
                     min_value=10, max_value=10000, value=200, step=50)
 
 with st.spinner("Ucitavam istorijske rezultate..."):
-    draws, source, message = load_draws(int(N))
+    draws, source, message = grkino_arhiva.load_draws(
+    int(N), fetch_opap_day
+)
 
 if message:
     st.warning(message)

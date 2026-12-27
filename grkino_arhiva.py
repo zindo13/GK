@@ -23,9 +23,11 @@ def _parse(html, day):
         if not match:
             continue
         dt = datetime.strptime(match[1], "%H:%M:%S %d.%m.%Y").replace(tzinfo=ATHENS)
-        # Ponoć je poslednje izvlačenje izabranog dana.
-        if (dt - timedelta(seconds=1)).date() != day:
-            continue
+        # Trenutna stranica može da sadrži i deo prethodnog dana.
+        if not day - DAY <= dt.date() <= day:
+            if dt.date() != day + DAY or dt.hour or dt.minute:
+                continue
+
         nums = [int(x) for x in text[match.end():].split() if re.fullmatch(r"[0-9]{1,2}", x)][:20]
         if len(nums) != 20 or len(set(nums)) != 20 or not all(1 <= x <= 80 for x in nums):
             continue
@@ -43,7 +45,7 @@ def _download(day):
     return _parse(response.content, day)
 
 
-@st.cache_data(ttl=300, show_spinner=False, max_entries=5)
+@st.cache_data(ttl=30, show_spinner=False, max_entries=5)
 def _recent(day):
     return _download(day)
 
@@ -60,7 +62,7 @@ def load_draws(n, opap_day=None):
         raise ValueError("N mora biti između 1 i 10000.")
     now = datetime.now(ATHENS)
     today = now.date()
-    day = today if (now.hour, now.minute) >= (8, 5) else today - DAY
+    day = today
     rows = {}
     notice = ""
     for _ in range(65):
@@ -69,11 +71,15 @@ def load_draws(n, opap_day=None):
         except (requests.RequestException, ValueError) as exc:
             logging.warning("GrKino %s: %s", day, exc)
             batch = []
+        if not batch and day == today:
+            notice = "Današnja arhiva nije dostupna. Prikazani rezultati mogu biti zastareli."
+            day -= DAY
+            continue
         if not batch:
             notice = f"GrKino nema dostupne rezultate za {day:%d.%m.%Y}. Preuzimanje je prekinuto."
             break
         for row in batch:
-            rows[row["timestamp"]] = row
+            rows.setdefault(row["timestamp"], row)
             if len(rows) >= n:
                 break
         if len(rows) >= n:
@@ -98,10 +104,10 @@ def load_draws(n, opap_day=None):
             rows, source, notice = other, "OPAP API", ""
 
     draws = [rows[t] for t in sorted(rows, reverse=True)[:n]]
+    if draws and now.timestamp() - draws[0]["timestamp"] / 1000 > 600 and not notice:
+        notice = "Najnoviji rezultat je stariji od 10 minuta. Proveri vreme poslednjeg izvlačenja."
     for a, b in zip(draws, draws[1:]):
-        if a["timestamp"] - b["timestamp"] != 300000 and not (
-                a["date"].endswith("08:05") and b["date"].endswith("00:00")
-                and a["date"][:10] == b["date"][:10]):
+        if a["timestamp"] - b["timestamp"] != 300000:
             notice += f" Proveri razmak između izvlačenja {b['date']} i {a['date']}."
             break
     return draws, source, notice.strip()
